@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HEIB12 Live Maker</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 20px;
+    }
+    .wrap { max-width: 1000px; margin: auto; }
+    h1 { margin: 0 0 12px; font-size: 22px; }
+    textarea {
+      width: 100%;
+      min-height: 110px;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #fff;
+      font-size: 15px;
+    }
+    .row { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+    button {
+      padding: 12px 18px;
+      border-radius: 10px;
+      border: none;
+      background: #2563eb;
+      color: #fff;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-gray { background: #334155; }
+    .btn-gray:hover { background: #475569; }
+    #msg {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      font-size: 14px;
+      white-space: pre-wrap;
+    }
+    iframe {
+      width: 100%;
+      height: 500px;
+      margin-top: 14px;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      background: #fff;
+    }
+    pre {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 10px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      white-space: pre-wrap;
+      word-break: break-word;
+      direction: ltr;
+      text-align: left;
+      font-size: 13px;
+      max-height: 320px;
+      overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>HEIB12 — صانع المواقع والأدوات</h1>
+
+    <textarea id="prompt" placeholder="اكتب هنا ماذا تريد أن أصنع لك (موقع، حاسبة، صفحة، أداة)..."></textarea>
+
+    <div class="row">
+      <button id="goBtn">اصنع الآن</button>
+      <button id="downloadBtn" class="btn-gray" type="button">تحميل HTML</button>
+    </div>
+
+    <div id="msg">جاهز. اكتب طلبك واضغط "اصنع الآن".</div>
+
+    <iframe id="preview" sandbox="allow-scripts allow-forms allow-modals"></iframe>
+
+    <pre id="rawBox"></pre>
+  </div>
+
+  <script>
+    const API_KEY = "AQ.Ab8RN6JXIkZQEqLqDGrDmxfLFPnPEIlpuwQKk0MGU-KYJ9IZeQ";
+    const MODEL = "gemini-3.5-flash-lite";
+
+    const promptInput = document.getElementById("prompt");
+    const goBtn = document.getElementById("goBtn");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const msgBox = document.getElementById("msg");
+    const previewFrame = document.getElementById("preview");
+    const rawBox = document.getElementById("rawBox");
+
+    let lastHtml = "";
+
+    function cleanCode(text) {
+      return text
+        .replace(/^```html\s*/i, "")
+        .replace(/^```\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+    }
+
+    downloadBtn.addEventListener("click", () => {
+      if (!lastHtml) {
+        msgBox.textContent = "لا يوجد كود لتحميله بعد.";
+        return;
+      }
+      const blob = new Blob([lastHtml], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "heib12-page.html";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    goBtn.addEventListener("click", async () => {
+      const userText = promptInput.value.trim();
+      if (!userText) {
+        msgBox.textContent = "اكتب طلبك أولاً.";
+        return;
+      }
+
+      goBtn.disabled = true;
+      msgBox.textContent = "جاري التنفيذ...";
+      rawBox.textContent = "";
+
+      try {
+        const url = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){MODEL}:generateContent?key=${encodeURIComponent(API_KEY)}`;
+
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            system_instruction: {
+              parts: [
+                {
+                  text: "أنت صانع مواقع وأدوات ويب. أخرج كود HTML كاملاً ومستقلاً يحتوي على CSS وJS مدمجين ويعمل مباشرة في المتصفح دون أي نص شرح خارج الكود."
+                }
+              ]
+            },
+            contents: [
+              {
+                role: "user",
+                parts: [{ text: userText }]
+              }
+            ]
+          })
+        });
+
+        const rawText = await res.text();
+        let data = null;
+
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          msgBox.textContent = `الخادم أعاد نصاً غير JSON (رمز الحالة: ${res.status}). راجع الصندوق بالأسفل.`;
+          rawBox.textContent = rawText;
+          return;
+        }
+
+        if (!res.ok) {
+          msgBox.textContent = `خطأ من Google API (${res.status}): ` + (data?.error?.message || "تعذر إتمام الطلب");
+          rawBox.textContent = JSON.stringify(data, null, 2);
+          return;
+        }
+
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const text = parts.map(p => p.text || "").join("").trim();
+
+        if (!text) {
+          msgBox.textContent = "لم يرجع نص من النموذج.";
+          rawBox.textContent = JSON.stringify(data, null, 2);
+          return;
+        }
+
+        const html = cleanCode(text);
+        lastHtml = html;
+        rawBox.textContent = html;
+        previewFrame.srcdoc = html;
+        msgBox.textContent = "تم الإنشاء بنجاح.";
+      } catch (err) {
+        msgBox.textContent = "حدث خطأ في الاتصال: " + (err?.message || err);
+      } finally {
+        goBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
